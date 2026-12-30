@@ -1,434 +1,132 @@
-function toggleMenu() {
-  const menu = document.querySelector(".menu-links");
-  const icon = document.querySelector(".hamburger-icon");
-  menu.classList.toggle("open");
-  icon.classList.toggle("open");
+const form = document.querySelector('form');
+const out = form.querySelector('output');
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const button = form.querySelector('button');
+  button.disabled = true;
+  out.textContent = 'Sending…';
+  try {
+    const res = await fetch(form.action, { method: 'POST', body: new FormData(form), headers: { Accept: 'application/json' } });
+    if (!res.ok) throw new Error();
+    form.reset();
+    out.textContent = 'Message sent.';
+  } catch {
+    out.textContent = 'Your message didn’t send. Please email aaryapatel1@hotmail.com instead.';
+  }
+  button.disabled = false;
+});
+const $ = (q, el = document) => el.querySelector(q);
+const wins = [...document.querySelectorAll('.win')];
+const tasks = $('#tasks'), menu = $('#menu'), start = $('#start');
+let z = 1, opened = 0;
+function focusWin(w) {
+  w.style.zIndex = ++z;
+  wins.forEach(x => x.classList.toggle('front', x === w));
+  [...tasks.children].forEach(t => t.classList.toggle('on', t.dataset.id === w.id));
 }
-
-// Enhanced fade in animation with intersection observer
-function initFadeInAnimation() {
-  const elements = document.querySelectorAll('.fade-in');
-  
-  const observer = new IntersectionObserver((entries) => {
-    entries.forEach(entry => {
-      if (entry.isIntersecting) {
-        entry.target.classList.add('active');
-      }
-    });
-  }, {
-    threshold: 0.1,
-    rootMargin: '0px 0px -50px 0px'
-  });
-  
-  elements.forEach(element => {
-    observer.observe(element);
-  });
+function openWin(id) {
+  const w = document.getElementById(id);
+  if (!$(`[data-id="${id}"]`, tasks)) {
+    const t = document.createElement('button');
+    t.dataset.id = id;
+    t.innerHTML = $('.bar span', w).innerHTML;
+    t.onclick = () => openWin(id);
+    tasks.append(t);
+    const step = opened++ % 6;
+    w.style.left = `${110 + step * 24}px`;
+    w.style.top = `${12 + step * 20}px`;
+    w.style.maxHeight = `calc(100dvh - ${70 + step * 20}px)`;
+  }
+  w.hidden = false;
+  focusWin(w);
 }
+function showMenu(show) { menu.hidden = !show; start.setAttribute('aria-expanded', show); }
+start.onclick = () => showMenu(menu.hidden);
+document.addEventListener('click', e => {
+  const opener = e.target.closest('[data-open]');
+  if (opener) { e.preventDefault(); openWin(opener.dataset.open); }
+  if (!e.target.closest('#start')) showMenu(false);
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') showMenu(false); });
+wins.forEach(w => {
+  w.addEventListener('pointerdown', () => focusWin(w));
+  $('.min', w).onclick = () => { w.hidden = true; };
+  $('.max', w).onclick = () => w.classList.toggle('max');
+  $('.close', w).onclick = () => { w.hidden = true; $(`[data-id="${w.id}"]`, tasks)?.remove(); };
+  const bar = $('.bar', w);
+  bar.onpointerdown = e => {
+    if (e.target.closest('button') || innerWidth <= 700 || w.classList.contains('max')) return;
+    const dx = e.clientX - w.offsetLeft, dy = e.clientY - w.offsetTop;
+    bar.setPointerCapture(e.pointerId);
+    bar.onpointermove = m => {
+      w.style.left = `${Math.min(Math.max(m.clientX - dx, 0), innerWidth - 80)}px`;
+      w.style.top = `${Math.min(Math.max(m.clientY - dy, 0), innerHeight - 70)}px`;
+    };
+    bar.onlostpointercapture = () => { bar.onpointermove = null; };
+  };
+});
+const tick = () => { $('time').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
+tick(); setInterval(tick, 10000);
+if (innerWidth > 700) openWin('about');
 
-// Smooth scrolling for navigation links
-function initSmoothScrolling() {
-  document.querySelectorAll('a[href^="#"]').forEach(anchor => {
-    anchor.addEventListener('click', function (e) {
-      e.preventDefault();
-      const target = document.querySelector(this.getAttribute('href'));
-      if (target) {
-        target.scrollIntoView({
-          behavior: 'smooth',
-          block: 'start'
-        });
-      }
-    });
+const board = $('#board'), msg = $('#msg'), flagBtn = $('#flag');
+let cells, started, over, flagging = false;
+const near = i => [-1, 0, 1].flatMap(dy => [-1, 0, 1].map(dx => {
+  const x = i % 9 + dx, y = Math.floor(i / 9) + dy;
+  return (dx || dy) && x >= 0 && x < 9 && y >= 0 && y < 9 ? y * 9 + x : -1;
+})).filter(n => n >= 0);
+const count = () => { $('#left').textContent = 10 - cells.filter(c => c.flag).length; };
+function newGame() {
+  board.innerHTML = '';
+  started = over = false;
+  msg.textContent = '';
+  cells = Array.from({ length: 81 }, (_, i) => {
+    const el = document.createElement('button');
+    el.setAttribute('aria-label', `Row ${Math.floor(i / 9) + 1}, column ${i % 9 + 1}`);
+    el.onclick = () => flagging ? mark(i) : reveal(i);
+    el.oncontextmenu = e => { e.preventDefault(); mark(i); };
+    board.append(el);
+    return { el, mine: false, open: false, flag: false };
   });
+  count();
 }
-
-// Typing animation with dynamic text rotation
-function initTypingAnimation() {
-  const typedDescriptionSpan = document.getElementById("typed-description");
-  
-  // Check if required element exists
-  if (!typedDescriptionSpan) {
-    console.warn('Typing animation element not found');
+function mark(i) {
+  const c = cells[i];
+  if (over || c.open) return;
+  c.flag = !c.flag;
+  c.el.textContent = c.flag ? '🚩' : '';
+  count();
+}
+function reveal(i) {
+  const c = cells[i];
+  if (over || c.open || c.flag) return;
+  if (!started) {
+    // place mines after the first click, away from it
+    const safe = [i, ...near(i)];
+    for (let placed = 0; placed < 10;) {
+      const n = Math.floor(Math.random() * 81);
+      if (!cells[n].mine && !safe.includes(n)) { cells[n].mine = true; placed++; }
+    }
+    started = true;
+  }
+  c.open = true;
+  c.el.classList.add('open');
+  if (c.mine) {
+    over = true;
+    cells.filter(x => x.mine).forEach(x => { x.el.textContent = '💣'; });
+    msg.textContent = 'Boom! You hit a mine.';
     return;
   }
-  
-  const dynamicPhrases = [
-    "I'm a Software Engineer",
-    "I'm an AI/ML Engineer",
-    "I'm a Full-Stack Developer",
-    "I'm a Data Scientist",
-    "I'm a Cloud Solutions Architect",
-    "I'm a Bioinformatics Engineer",
-    "I'm a DevOps Engineer",
-    "I'm a Research Engineer"
-  ];
-  
-  let currentPhraseIndex = 0;
-  
-  function typeText(element, text, speed = 80) {
-    return new Promise((resolve) => {
-      let index = 0;
-      element.textContent = '';
-      const interval = setInterval(function() {
-        if (index < text.length) {
-          element.textContent += text.charAt(index);
-          index++;
-        } else {
-          clearInterval(interval);
-          resolve();
-        }
-      }, speed);
-    });
-  }
-  
-  function deleteText(element, speed = 50) {
-    return new Promise((resolve) => {
-      const text = element.textContent;
-      let index = text.length;
-      const interval = setInterval(function() {
-        if (index > 0) {
-          element.textContent = text.substring(0, index - 1);
-          index--;
-        } else {
-          clearInterval(interval);
-          resolve();
-        }
-      }, speed);
-    });
-  }
-  
-  async function cycleDynamicText() {
-    while (true) {
-      // Type the current phrase
-      await typeText(typedDescriptionSpan, dynamicPhrases[currentPhraseIndex], 100);
-      
-      // Wait for 2.5 seconds
-      await new Promise(resolve => setTimeout(resolve, 2500));
-      
-      // Delete the current phrase
-      await deleteText(typedDescriptionSpan, 60);
-      
-      // Wait for 0.3 seconds before typing next phrase
-      await new Promise(resolve => setTimeout(resolve, 300));
-      
-      // Move to next phrase
-      currentPhraseIndex = (currentPhraseIndex + 1) % dynamicPhrases.length;
-    }
-  }
-  
-  // Start animation after a short delay
-  setTimeout(() => {
-    // Start with the first phrase immediately to show something is working
-    typedDescriptionSpan.textContent = '';
-    cycleDynamicText();
-  }, 1500);
+  const n = near(i).filter(k => cells[k].mine).length;
+  c.el.textContent = n || '';
+  c.el.dataset.n = n;
+  if (!n) near(i).forEach(reveal);
+  if (!over && cells.filter(x => x.open).length === 71) { over = true; msg.textContent = 'You cleared the board!'; }
 }
-
-// Navbar scroll effect
-function initNavbarScrollEffect() {
-  const nav = document.querySelector('nav');
-  let lastScrollY = window.scrollY;
-  
-  window.addEventListener('scroll', () => {
-    const currentScrollY = window.scrollY;
-    
-    if (currentScrollY > 100) {
-      nav.style.background = 'rgba(255, 255, 255, 0.98)';
-      nav.style.boxShadow = '0 2px 20px rgba(0, 0, 0, 0.1)';
-    } else {
-      nav.style.background = 'rgba(255, 255, 255, 0.95)';
-      nav.style.boxShadow = 'none';
-    }
-    
-    // Hide/show navbar based on scroll direction
-    if (currentScrollY > lastScrollY && currentScrollY > 200) {
-      nav.style.transform = 'translateY(-100%)';
-    } else {
-      nav.style.transform = 'translateY(0)';
-    }
-    
-    lastScrollY = currentScrollY;
-  });
-}
-
-// Stats counter animation
-function initStatsCounter() {
-  const stats = document.querySelectorAll('.stat-number');
-  
-  const observer = new IntersectionObserver((entries) => {
-    entries.forEach(entry => {
-      if (entry.isIntersecting) {
-        const target = entry.target;
-        const finalValue = parseInt(target.textContent);
-        let currentValue = 0;
-        const increment = finalValue / 30;
-        
-        const counter = setInterval(() => {
-          currentValue += increment;
-          if (currentValue >= finalValue) {
-            target.textContent = finalValue + '+';
-            clearInterval(counter);
-          } else {
-            target.textContent = Math.floor(currentValue) + '+';
-          }
-        }, 50);
-        
-        observer.unobserve(target);
-      }
-    });
-  });
-  
-  stats.forEach(stat => {
-    observer.observe(stat);
-  });
-}
-
-// Parallax effect for hero section (removed to fix scrolling issues)
-function initParallaxEffect() {
-  // Disabled parallax to prevent hero section squishing
-  return;
-}
-
-// Initialize particles effect
-function initParticles() {
-  if (typeof particlesJS !== 'undefined') {
-    particlesJS('particles-js', {
-      particles: {
-        number: {
-          value: 80,
-          density: {
-            enable: true,
-            value_area: 800
-          }
-        },
-        color: {
-          value: '#ffffff'
-        },
-        shape: {
-          type: 'circle',
-          stroke: {
-            width: 0,
-            color: '#000000'
-          }
-        },
-        opacity: {
-          value: 0.5,
-          random: false,
-          anim: {
-            enable: false,
-            speed: 1,
-            opacity_min: 0.1,
-            sync: false
-          }
-        },
-        size: {
-          value: 3,
-          random: true,
-          anim: {
-            enable: false,
-            speed: 40,
-            size_min: 0.1,
-            sync: false
-          }
-        },
-        line_linked: {
-          enable: true,
-          distance: 150,
-          color: '#ffffff',
-          opacity: 0.4,
-          width: 1
-        },
-        move: {
-          enable: true,
-          speed: 6,
-          direction: 'none',
-          random: false,
-          straight: false,
-          out_mode: 'out',
-          bounce: false,
-          attract: {
-            enable: false,
-            rotateX: 600,
-            rotateY: 1200
-          }
-        }
-      },
-      interactivity: {
-        detect_on: 'canvas',
-        events: {
-          onhover: {
-            enable: true,
-            mode: 'repulse'
-          },
-          onclick: {
-            enable: true,
-            mode: 'push'
-          },
-          resize: true
-        },
-        modes: {
-          grab: {
-            distance: 400,
-            line_linked: {
-              opacity: 1
-            }
-          },
-          bubble: {
-            distance: 400,
-            size: 40,
-            duration: 2,
-            opacity: 8,
-            speed: 3
-          },
-          repulse: {
-            distance: 200,
-            duration: 0.4
-          },
-          push: {
-            particles_nb: 4
-          },
-          remove: {
-            particles_nb: 2
-          }
-        }
-      },
-      retina_detect: true
-    });
-  }
-}
-
-// Contact form functionality
-function initContactForm() {
-  const form = document.getElementById('contactForm');
-  if (!form) return;
-  
-  form.addEventListener('submit', function(e) {
-    e.preventDefault();
-    
-    const submitBtn = form.querySelector('.submit-btn');
-    const btnText = submitBtn.querySelector('.btn-text');
-    const btnLoading = submitBtn.querySelector('.btn-loading');
-    
-    // Show loading state
-    submitBtn.disabled = true;
-    btnText.style.display = 'none';
-    btnLoading.style.display = 'inline';
-    
-    // Get form data
-    const formData = new FormData(form);
-    
-    // Validate form data
-    const name = formData.get('name');
-    const email = formData.get('email');
-    const subject = formData.get('subject');
-    const message = formData.get('message');
-    
-    if (!name || !email || !subject || !message) {
-      showNotification('Please fill in all fields.', 'error');
-      resetSubmitButton();
-      return;
-    }
-    
-    // Send to Formspree
-    fetch('https://formspree.io/f/myzjrrvz', {
-      method: 'POST',
-      headers: {
-        'Accept': 'application/json'
-      },
-      body: formData
-    })
-    .then(response => {
-      if (response.ok) {
-        // Reset form
-        form.reset();
-        resetSubmitButton();
-        showNotification('Message sent successfully! I\'ll get back to you within 24 hours.', 'success');
-      } else {
-        throw new Error('Network response was not ok');
-      }
-    })
-    .catch(error => {
-      console.error('Error:', error);
-      resetSubmitButton();
-      
-      // Fallback to mailto
-      const mailtoLink = `mailto:aaryapatel1@hotmail.com?subject=${encodeURIComponent(subject + ' - From ' + name)}&body=${encodeURIComponent(`Name: ${name}\nEmail: ${email}\nSubject: ${subject}\n\nMessage:\n${message}`)}`;
-      window.open(mailtoLink);
-      
-      showNotification('Email service temporarily unavailable. Opening your email client as fallback.', 'info');
-    });
-    
-    function resetSubmitButton() {
-      submitBtn.disabled = false;
-      btnText.style.display = 'inline';
-      btnLoading.style.display = 'none';
-    }
-  });
-}
-
-// Notification system
-function showNotification(message, type = 'info') {
-  const notification = document.createElement('div');
-  notification.className = `notification notification-${type}`;
-  notification.textContent = message;
-  
-  // Style the notification
-  let bgColor;
-  switch(type) {
-    case 'success': bgColor = '#10b981'; break;
-    case 'error': bgColor = '#ef4444'; break;
-    case 'info': bgColor = '#3b82f6'; break;
-    default: bgColor = '#3b82f6';
-  }
-  
-  notification.style.cssText = `
-    position: fixed;
-    top: 20px;
-    right: 20px;
-    background: ${bgColor};
-    color: white;
-    padding: 1rem 1.5rem;
-    border-radius: 10px;
-    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
-    z-index: 10000;
-    font-weight: 500;
-    transform: translateX(100%);
-    transition: transform 0.3s ease;
-    max-width: 400px;
-    word-wrap: break-word;
-  `;
-  
-  document.body.appendChild(notification);
-  
-  // Animate in
-  setTimeout(() => {
-    notification.style.transform = 'translateX(0)';
-  }, 100);
-  
-  // Remove after 5 seconds
-  setTimeout(() => {
-    notification.style.transform = 'translateX(100%)';
-    setTimeout(() => {
-      if (document.body.contains(notification)) {
-        document.body.removeChild(notification);
-      }
-    }, 300);
-  }, 5000);
-}
-
-// Initialize all features when DOM is loaded
-document.addEventListener('DOMContentLoaded', function() {
-  initFadeInAnimation();
-  initSmoothScrolling();
-  initTypingAnimation();
-  initNavbarScrollEffect();
-  initStatsCounter();
-  initParallaxEffect();
-  initParticles();
-  initContactForm();
-});
-
-// Add loading animation
-window.addEventListener('load', () => {
-  document.body.classList.add('loaded');
-});
-
+$('#new').onclick = newGame;
+flagBtn.onclick = () => {
+  flagging = !flagging;
+  flagBtn.textContent = `Flag mode: ${flagging ? 'on' : 'off'}`;
+  flagBtn.setAttribute('aria-pressed', flagging);
+};
+newGame();
