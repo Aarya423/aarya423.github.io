@@ -149,6 +149,11 @@ setTimeout(enter, 3000);
     behind.forEach(el => { el.inert = true; });
     user.focus();
   }
+  function boot() {
+    show();
+    login.className = 'booting';
+    setTimeout(() => { login.className = ''; user.focus(); }, 3000);
+  }
   user.onclick = () => {
     user.disabled = true;
     $('small', user).textContent = 'Loading your settings…';
@@ -156,9 +161,79 @@ setTimeout(enter, 3000);
     setTimeout(() => {
       login.className = 'busy done';
       behind.forEach(el => { el.inert = false; });
-      setTimeout(() => { login.hidden = true; }, 600);
-    }, 1800);
+      setTimeout(() => { login.hidden = true; }, 1000);
+    }, 3500);
   };
   $('#logoff').onclick = show;
-  show();
+  let skip = false;
+  try { skip = JSON.parse(localStorage.getItem('settings')).skip; } catch {}
+  if (!skip) boot();
+})();
+
+// paint
+(() => {
+  const canvas = $('#canvas'), ctx = canvas.getContext('2d');
+  let last = null;
+  const point = e => {
+    const r = canvas.getBoundingClientRect();
+    return [(e.clientX - r.left) * canvas.width / r.width, (e.clientY - r.top) * canvas.height / r.height];
+  };
+  function line(to) {
+    ctx.strokeStyle = $('#colour').value;
+    ctx.lineWidth = $('#size').value;
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(...last); ctx.lineTo(...to); ctx.stroke();
+    last = to;
+  }
+  canvas.onpointerdown = e => { canvas.setPointerCapture(e.pointerId); last = point(e); line(last); };
+  canvas.onpointermove = e => { if (last) line(point(e)); };
+  canvas.onpointerup = canvas.onpointercancel = () => { last = null; };
+  $('#wipe').onclick = () => ctx.clearRect(0, 0, canvas.width, canvas.height);
+})();
+
+// terminal
+(() => {
+  const input = $('#cmd'), log = $('#term pre');
+  const apps = wins.map(w => w.id);
+  const replies = {
+    help: 'whoami, skills, open <app>, clear\nApps: ' + apps.join(', '),
+    whoami: 'Aarya Patel, software engineer in Toronto. Product Analyst at CMiC.',
+    skills: 'Python, C#, JavaScript, SQL, React, Node.js, AWS, Azure, Docker'
+  };
+  input.onkeydown = e => {
+    if (e.key !== 'Enter') return;
+    const text = input.value.trim().toLowerCase();
+    input.value = '';
+    if (!text) return;
+    if (text === 'clear') { log.textContent = ''; return; }
+    const [name, arg] = text.split(' ');
+    const found = name === 'open' && apps.includes(arg);
+    log.textContent += `> ${text}\n${found ? 'Opening ' + arg : replies[text] || 'Unknown command. Type help.'}\n`;
+    if (found) openWin(arg);
+    $('#terminal .body').scrollTop = 1e6;
+  };
+})();
+
+// settings
+(() => {
+  const defaults = { wall: 'blue', big: false, skip: false };
+  let prefs = { ...defaults };
+  try { prefs = { ...defaults, ...JSON.parse(localStorage.getItem('settings')) }; } catch {}
+  function apply() {
+    document.body.dataset.wall = prefs.wall;
+    document.body.classList.toggle('big', prefs.big);
+    $('#wp-' + prefs.wall).checked = true;
+    $('#op-big').checked = prefs.big;
+    $('#op-skip').checked = prefs.skip;
+  }
+  function save() {
+    apply();
+    try { localStorage.setItem('settings', JSON.stringify(prefs)); } catch {}
+  }
+  $('#settings .body').onchange = e => {
+    prefs[e.target.name] = e.target.type === 'radio' ? e.target.value : e.target.checked;
+    save();
+  };
+  $('#reset').onclick = () => { prefs = { ...defaults }; save(); };
+  apply();
 })();
