@@ -130,3 +130,35 @@ flagBtn.onclick = () => {
   flagBtn.setAttribute('aria-pressed', flagging);
 };
 newGame();
+
+const welcome = $('#welcome');
+const enter = () => { welcome.hidden = true; };
+welcome.onclick = enter;
+welcome.focus();
+setTimeout(enter, 3000);
+
+// welcome screen
+(() => {
+  const login = $('#login'), user = $('#user');
+  const behind = [$('#desk'), $('footer'), ...wins];
+  function show() {
+    login.className = '';
+    login.hidden = false;
+    user.disabled = false;
+    $('small', user).textContent = 'Click to log in';
+    behind.forEach(el => { el.inert = true; });
+    user.focus();
+  }
+  user.onclick = () => {
+    user.disabled = true;
+    $('small', user).textContent = 'Loading your settings…';
+    login.className = 'busy';
+    setTimeout(() => {
+      login.className = 'busy done';
+      behind.forEach(el => { el.inert = false; });
+      setTimeout(() => { login.hidden = true; }, 600);
+    }, 1800);
+  };
+  $('#logoff').onclick = show;
+  show();
+})();
